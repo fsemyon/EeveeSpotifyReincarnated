@@ -22,6 +22,11 @@ jobs:
           xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           echo "SDK=$SDK"
+          xcrun --sdk iphoneos clang \
+            -target arm64-apple-ios15.0 \
+            -isysroot "$SDK" \
+            -c Sources/EeveeSpotify/PlayTriggerProbeCtor.c \
+            -o PlayTriggerProbeCtor.o
           xcrun --sdk iphoneos swiftc \
             -target arm64-apple-ios15.0 \
             -sdk "$SDK" \
@@ -29,6 +34,7 @@ jobs:
             -module-name PlayTriggerProbe \
             -Xlinker -install_name -Xlinker @executable_path/Frameworks/PlayTriggerProbe.dylib \
             Sources/EeveeSpotify/PlayTriggerProbe.x.swift \
+            PlayTriggerProbeCtor.o \
             -framework Foundation -framework UIKit \
             -o PlayTriggerProbe.dylib
           ls -la PlayTriggerProbe.dylib

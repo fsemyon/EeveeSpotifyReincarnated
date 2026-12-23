@@ -5,19 +5,17 @@ import UIKit
 private let ptLock = NSLock()
 private var ptInstalled = false
 
-private func ptLogPath() -> URL {
+private func ptDebugLogURL() -> URL {
+    return URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("eeveespotify_debug.log")
+}
+
+private func ptDocumentsLogURL() -> URL {
     let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         ?? URL(fileURLWithPath: NSTemporaryDirectory())
     return dir.appendingPathComponent("playtrigger.log")
 }
 
-func ptLog(_ message: String) {
-    ptLock.lock()
-    defer { ptLock.unlock() }
-    let ts = ISO8601DateFormatter().string(from: Date())
-    let line = "[\(ts)] \(message)\n"
-    guard let data = line.data(using: .utf8) else { return }
-    let url = ptLogPath()
+private func ptAppend(_ data: Data, to url: URL) {
     if let fh = try? FileHandle(forWritingTo: url) {
         fh.seekToEndOfFile()
         fh.write(data)
@@ -25,6 +23,16 @@ func ptLog(_ message: String) {
     } else {
         try? data.write(to: url)
     }
+}
+
+func ptLog(_ message: String) {
+    ptLock.lock()
+    defer { ptLock.unlock() }
+    let ts = ISO8601DateFormatter().string(from: Date())
+    let line = "[\(ts)] [PT] \(message)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    ptAppend(data, to: ptDebugLogURL())
+    ptAppend(data, to: ptDocumentsLogURL())
 }
 
 private func ptTrunc(_ value: Any?, _ limit: Int = 700) -> String {
@@ -331,4 +339,9 @@ func installPlayTriggerProbe() {
     ptInstallExternalRadio()
     ptInstallPostAuthPlayer()
     ptLog("[PT] ==== installPlayTriggerProbe done ====")
+}
+
+@_cdecl("pt_install_entry")
+func pt_install_entry() {
+    installPlayTriggerProbe()
 }
