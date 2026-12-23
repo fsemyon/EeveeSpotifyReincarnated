@@ -1,0 +1,61 @@
+name: Probe Build (minimal)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.3.0'
+
+      - name: Build probe dylib
+        run: |
+          set -euo pipefail
+          echo "=== xcode ==="
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios15.0 \
+            -sdk "$SDK" \
+            -emit-library -O \
+            -module-name PlayTriggerProbe \
+            -Xlinker -install_name -Xlinker @executable_path/Frameworks/PlayTriggerProbe.dylib \
+            Sources/EeveeSpotify/PlayTriggerProbe.x.swift \
+            -framework Foundation -framework UIKit \
+            -o PlayTriggerProbe.dylib
+          ls -la PlayTriggerProbe.dylib
+          file PlayTriggerProbe.dylib
+
+      - name: Fetch base IPA
+        run: |
+          set -euo pipefail
+          curl -fsSL -o base.ipa "https://github.com/fsemyon/EeveeSpotifyReincarnated/releases/download/input-base/spu47h-nowatch.ipa"
+          ls -la base.ipa
+
+      - name: Install cyan
+        run: |
+          set -euo pipefail
+          python3 -m pip install --break-system-packages --disable-pip-version-check git+https://github.com/asdfzxcvbn/pyzule-rw.git
+          cyan --help >/dev/null
+
+      - name: Inject probe into IPA
+        run: |
+          set -euo pipefail
+          cyan -i base.ipa -o PlayTriggerProbe.ipa -f PlayTriggerProbe.dylib -c 1 -m 15.0 -du
+          ls -la PlayTriggerProbe.ipa
+          unzip -l PlayTriggerProbe.ipa | grep PlayTriggerProbe.dylib
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Probe-IPA
+          path: PlayTriggerProbe.ipa
+          if-no-files-found: error
