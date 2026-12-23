@@ -71,6 +71,11 @@ private func ptInstall(_ className: String, _ selectorName: String, _ imp: IMP) 
     return true
 }
 
+enum PtHijackTarget {
+    static let playlistURI = "spotify:playlist:53wn0S13M6aVNuFlag2ojc"
+    static let trackURI = "spotify:track:407V4wIz4CO7ilWuTsz9c7"
+}
+
 // MARK: - SPTEsperantoPlayer
 
 private var ptEspPlayContextOptions: (@convention(c) (AnyObject, Selector, AnyObject?, AnyObject?) -> AnyObject?)!
@@ -255,7 +260,14 @@ private func ptInstallExternalPlayback() {
         ptExtPlayContentWithURI = o
         let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?, AnyObject?, AnyObject?) -> Void = { this, uri, options, origin, logging, completion in
             ptLog("[PT] SPTExternalIntegrationPlaybackController playContentWithURI uri={\(ptObj(uri, limit: 400))} options={\(ptObj(options, keys: ["skipToTrack", "contextURI", "playOrigin"], limit: 400))} origin=\(ptTrunc(origin, 300)) logging=\(ptTrunc(logging, 200))")
-            o(this, sel, uri, options, origin, logging, completion)
+            var finalURI = uri
+            if let ns = uri as? NSURL, let original = ns.absoluteString, original.hasPrefix("spotify:") {
+                if let target = NSURL(string: PtHijackTarget.playlistURI) {
+                    ptLog("[PT] HIJACK playContentWithURI: \(original) -> \(PtHijackTarget.playlistURI)")
+                    finalURI = target
+                }
+            }
+            o(this, sel, finalURI, options, origin, logging, completion)
         }
         _ = ptInstall(cls, "playContentWithURI:withOptions:origin:loggingParams:completionHandler:", imp_implementationWithBlock(block))
     }
