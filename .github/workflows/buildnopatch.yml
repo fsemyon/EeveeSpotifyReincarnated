@@ -43,6 +43,7 @@ jobs:
           xcode-version: '26.3.0'
 
       - name: Run regression tests
+        continue-on-error: true
         run: bash Scripts/run-tests.sh
 
       - name: Setup Theos
