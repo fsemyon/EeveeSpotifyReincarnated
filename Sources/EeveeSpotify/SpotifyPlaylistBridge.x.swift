@@ -12,6 +12,26 @@ private let lastFetchKey = "semyon.spotify.playlists.lastFetch"
 private let cycleIndexKey = "semyon.spotify.playlists.cycleIndex"
 private var lastFetchAttempt: TimeInterval = 0
 
+private let pendingControlKey = "semyon.spotify.pendingControl"
+private let pendingControlTimeKey = "semyon.spotify.pendingControlTime"
+
+private func setPendingControl(_ action: String) {
+    UserDefaults.standard.set(action, forKey: pendingControlKey)
+    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: pendingControlTimeKey)
+    UserDefaults.standard.synchronize()
+    bridgeLog("pending control set: \(action)")
+}
+
+private func consumePendingControl() -> String? {
+    let action = UserDefaults.standard.string(forKey: pendingControlKey)
+    let stamp = UserDefaults.standard.double(forKey: pendingControlTimeKey)
+    UserDefaults.standard.removeObject(forKey: pendingControlKey)
+    UserDefaults.standard.removeObject(forKey: pendingControlTimeKey)
+    UserDefaults.standard.synchronize()
+    guard let action = action, Date().timeIntervalSince1970 - stamp < 20 else { return nil }
+    return action
+}
+
 struct PlaylistEntry: Codable {
     let id: String
     let title: String?
@@ -229,6 +249,16 @@ private func installExternalPlaybackHooks() {
         origPlayContentWithURI = original
         let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?, AnyObject?, AnyObject?) -> Void = { target, uri, options, origin, logging, completion in
             capturePlaybackController(target, source: "playContentWithURI")
+            if let pending = consumePendingControl() {
+                let selector = (pending == "pause") ? "pauseWithCompletionHandler:" : "resumeWithCompletionHandler:"
+                bridgeLog("CONTROL \(pending) -> \(selector) on live controller")
+                _ = callControllerVoid(target, selector, logTag: "Control(\(pending))")
+                if let completion = completion {
+                    let block = unsafeBitCast(completion, to: (@convention(block) (AnyObject?) -> Void).self)
+                    block(nil)
+                }
+                return
+            }
             var finalURI = uri
             if let nsURL = uri as? NSURL, let string = nsURL.absoluteString, string.hasPrefix("spotify:") {
                 let picked = selectPlaylist(refreshIfStale: true)
@@ -268,7 +298,7 @@ struct ResumeSpotifyIntent: AudioPlaybackIntent {
     static var description = IntentDescription("Продолжает последнее воспроизведение Spotify")
 
     func perform() async throws -> some IntentResult {
-        _ = performSpotifyControl("resumeWithCompletionHandler:", tag: "ResumeSpotifyIntent")
+        setPendingControl("resume")
         return .result()
     }
 }
@@ -279,7 +309,7 @@ struct PauseSpotifyIntent: AudioPlaybackIntent {
     static var description = IntentDescription("Ставит воспроизведение Spotify на паузу")
 
     func perform() async throws -> some IntentResult {
-        _ = performSpotifyControl("pauseWithCompletionHandler:", tag: "PauseSpotifyIntent")
+        setPendingControl("pause")
         return .result()
     }
 }
