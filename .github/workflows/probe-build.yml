@@ -21,7 +21,7 @@ jobs:
         with:
           xcode-version: '26.3.0'
 
-      - name: Build probe dylib
+      - name: Build bridge dylib
         run: |
           set -euo pipefail
           echo "=== xcode ==="
@@ -31,20 +31,20 @@ jobs:
           xcrun --sdk iphoneos clang \
             -target arm64-apple-ios15.0 \
             -isysroot "$SDK" \
-            -c Sources/EeveeSpotify/PlayTriggerProbeCtor.c \
-            -o PlayTriggerProbeCtor.o
+            -c Sources/EeveeSpotify/SpotifyPlaylistBridgeCtor.c \
+            -o SpotifyPlaylistBridgeCtor.o
           xcrun --sdk iphoneos swiftc \
             -target arm64-apple-ios15.0 \
             -sdk "$SDK" \
             -emit-library -O \
-            -module-name PlayTriggerProbe \
-            -Xlinker -install_name -Xlinker @executable_path/Frameworks/PlayTriggerProbe.dylib \
-            Sources/EeveeSpotify/PlayTriggerProbe.x.swift \
-            PlayTriggerProbeCtor.o \
+            -module-name SpotifyPlaylistBridge \
+            -Xlinker -install_name -Xlinker @executable_path/Frameworks/SpotifyPlaylistBridge.dylib \
+            Sources/EeveeSpotify/SpotifyPlaylistBridge.x.swift \
+            SpotifyPlaylistBridgeCtor.o \
             -framework Foundation -framework UIKit \
-            -o PlayTriggerProbe.dylib
-          ls -la PlayTriggerProbe.dylib
-          file PlayTriggerProbe.dylib
+            -o SpotifyPlaylistBridge.dylib
+          ls -la SpotifyPlaylistBridge.dylib
+          file SpotifyPlaylistBridge.dylib
 
       - name: Fetch base IPA
         run: |
@@ -58,16 +58,16 @@ jobs:
           python3 -m pip install --break-system-packages --disable-pip-version-check git+https://github.com/asdfzxcvbn/pyzule-rw.git
           cyan --help >/dev/null
 
-      - name: Inject probe into IPA
+      - name: Inject bridge into IPA
         run: |
           set -euo pipefail
-          cyan -i base.ipa -o PlayTriggerProbe.ipa -f PlayTriggerProbe.dylib -c 1 -m 15.0 -du
-          ls -la PlayTriggerProbe.ipa
-          unzip -l PlayTriggerProbe.ipa | grep PlayTriggerProbe.dylib
+          cyan -i base.ipa -o SpotifyModifiedBySemyon.ipa -f SpotifyPlaylistBridge.dylib -c 1 -m 15.0 -du
+          ls -la SpotifyModifiedBySemyon.ipa
+          unzip -l SpotifyModifiedBySemyon.ipa | grep SpotifyPlaylistBridge.dylib
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Probe-IPA
-          path: PlayTriggerProbe.ipa
+          name: SpotifyModifiedBySemyon-IPA
+          path: SpotifyModifiedBySemyon.ipa
           if-no-files-found: error

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "mode": "active",
+  "active": "run-new",
+  "playlists": [
+    {
+      "id": "run-new",
+      "title": "Run New",
+      "uri": "spotify:playlist:53wn0S13M6aVNuFlag2ojc"
+    }
+  ]
+}
