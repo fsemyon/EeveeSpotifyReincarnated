@@ -1,12 +1,157 @@
 {
-  "version": 1,
+  "version": 2,
   "mode": "active",
   "active": "run-new",
   "playlists": [
     {
       "id": "run-new",
-      "title": "Run New",
+      "title": "Run",
       "uri": "spotify:playlist:53wn0S13M6aVNuFlag2ojc"
+    },
+    {
+      "id": "oblivion",
+      "title": "oblivion",
+      "uri": "spotify:playlist:2NaCv9KYrhu9hnjg59H65U"
+    },
+    {
+      "id": "skyrim",
+      "title": "skyrim",
+      "uri": "spotify:playlist:3MbpbJ7Fyxbc1X71kcmDTL"
+    },
+    {
+      "id": "northerner",
+      "title": "northerner",
+      "uri": "spotify:playlist:7xDErPumiPTqJWPUMkhB2j"
+    },
+    {
+      "id": "orchestra",
+      "title": "orchestra",
+      "uri": "spotify:playlist:2SSOyDxycVZkRjYStt22xD"
+    },
+    {
+      "id": "neverwinter",
+      "title": "neverwinter",
+      "uri": "spotify:playlist:0hCwUv9KRnOpWBrJpjDfgr"
+    },
+    {
+      "id": "keizaal",
+      "title": "keizaal",
+      "uri": "spotify:playlist:49Ol8TRQcbDEulOluZKi9F"
+    },
+    {
+      "id": "bruma",
+      "title": "bruma",
+      "uri": "spotify:playlist:0XoAOM36ocIVTh2N7BIufF"
+    },
+    {
+      "id": "jerall",
+      "title": "jerall",
+      "uri": "spotify:playlist:14PoqHRVxidZYKdhxIWG0P"
+    },
+    {
+      "id": "breaks",
+      "title": "breaks",
+      "uri": "spotify:playlist:6KmGTNpaWINO9unT81GeSU"
+    },
+    {
+      "id": "liquid",
+      "title": "liquid",
+      "uri": "spotify:playlist:0HeMsvkpNcrV99K6rOyRiE"
+    },
+    {
+      "id": "score",
+      "title": "score",
+      "uri": "spotify:playlist:5ORFNpJg872cFVSwmUKUaP"
+    }
+  ],
+  "tree": [
+    {
+      "type": "playlist",
+      "id": "run-new",
+      "title": "Run"
+    },
+    {
+      "type": "folder",
+      "id": "atmosphere",
+      "title": "atmosphere",
+      "children": [
+        {
+          "type": "folder",
+          "id": "soule",
+          "title": "soule",
+          "children": [
+            {
+              "type": "playlist",
+              "id": "oblivion",
+              "title": "oblivion"
+            },
+            {
+              "type": "playlist",
+              "id": "skyrim",
+              "title": "skyrim"
+            },
+            {
+              "type": "playlist",
+              "id": "northerner",
+              "title": "northerner"
+            },
+            {
+              "type": "playlist",
+              "id": "orchestra",
+              "title": "orchestra"
+            },
+            {
+              "type": "playlist",
+              "id": "neverwinter",
+              "title": "neverwinter"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "inspired",
+      "title": "inspired",
+      "children": [
+        {
+          "type": "playlist",
+          "id": "keizaal",
+          "title": "keizaal"
+        },
+        {
+          "type": "playlist",
+          "id": "bruma",
+          "title": "bruma"
+        },
+        {
+          "type": "playlist",
+          "id": "jerall",
+          "title": "jerall"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "flow",
+      "title": "flow",
+      "children": [
+        {
+          "type": "playlist",
+          "id": "breaks",
+          "title": "breaks"
+        },
+        {
+          "type": "playlist",
+          "id": "liquid",
+          "title": "liquid"
+        },
+        {
+          "type": "playlist",
+          "id": "score",
+          "title": "score"
+        }
+      ]
     }
   ]
 }
