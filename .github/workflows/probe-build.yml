@@ -2,10 +2,16 @@ name: Probe Build (minimal)
 
 on:
   workflow_dispatch:
+    inputs:
+      runs_on:
+        description: 'Runner label'
+        default: 'macos-26-intel'
+        required: false
+        type: string
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runs_on }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
