@@ -65,6 +65,16 @@ jobs:
           ls -la SpotifyModifiedBySemyon.ipa
           unzip -l SpotifyModifiedBySemyon.ipa | grep SpotifyPlaylistBridge.dylib
 
+      - name: Merge custom App Intents metadata
+        run: |
+          set -euo pipefail
+          rm -rf repack && mkdir repack
+          unzip -q SpotifyModifiedBySemyon.ipa -d repack
+          python3 .github/patch_spotify_intents.py repack/Payload/Spotify.app/Metadata.appintents/extract.actionsdata .github/spotify-intents.json
+          rm -f SpotifyModifiedBySemyon.ipa
+          (cd repack && zip -qry ../SpotifyModifiedBySemyon.ipa Payload)
+          unzip -l SpotifyModifiedBySemyon.ipa | grep SpotifyPlaylistBridge.dylib
+
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:

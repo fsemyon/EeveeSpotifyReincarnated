@@ -1,6 +1,7 @@
 import Foundation
 import ObjectiveC.runtime
 import UIKit
+import AppIntents
 
 private let bridgeLock = NSLock()
 private var bridgeInstalled = false
@@ -140,6 +141,80 @@ private func bridgeInstall(_ className: String, _ selectorName: String, _ imp: I
     return true
 }
 
+private var externalPlaybackController: AnyObject?
+private var origPlaybackControllerInit: (@convention(c) (AnyObject, Selector) -> AnyObject?)!
+private var origProvidePlaybackController: (@convention(c) (AnyObject, Selector) -> AnyObject?)!
+
+private func capturePlaybackController(_ object: AnyObject?, source: String) {
+    guard let object = object else { return }
+    if externalPlaybackController == nil {
+        externalPlaybackController = object
+        bridgeLog("captured playback controller via \(source) class=\(type(of: object))")
+    }
+}
+
+private func installControllerCaptureHooks() {
+    let controllerClass = "SPTExternalIntegrationPlaybackControllerImplementation"
+    if let cls = NSClassFromString(controllerClass), let method = class_getInstanceMethod(cls, NSSelectorFromString("init")) {
+        let sel = NSSelectorFromString("init")
+        typealias Fn = @convention(c) (AnyObject, Selector) -> AnyObject?
+        let original = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+        origPlaybackControllerInit = original
+        let block: @convention(block) (AnyObject) -> AnyObject? = { this in
+            let result = original(this, sel)
+            capturePlaybackController(result, source: "init")
+            return result
+        }
+        if bridgeInstall(controllerClass, "init", imp_implementationWithBlock(block)) {
+            bridgeLog("hooked controller init")
+        }
+    }
+    let serviceClass = "_TtC32ExternalIntegration_PlaybackImpl51SPTExternalIntegrationPlaybackServiceImplementation"
+    if let method = class_getInstanceMethod(NSClassFromString(serviceClass), NSSelectorFromString("providePlaybackController")) {
+        let sel = NSSelectorFromString("providePlaybackController")
+        typealias Fn = @convention(c) (AnyObject, Selector) -> AnyObject?
+        let original = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+        origProvidePlaybackController = original
+        let block: @convention(block) (AnyObject) -> AnyObject? = { this in
+            let result = original(this, sel)
+            capturePlaybackController(result, source: "providePlaybackController")
+            return result
+        }
+        if bridgeInstall(serviceClass, "providePlaybackController", imp_implementationWithBlock(block)) {
+            bridgeLog("hooked providePlaybackController")
+        }
+    }
+}
+
+private func callControllerVoid(_ controller: AnyObject, _ selectorName: String, logTag: String) -> Bool {
+    let sel = NSSelectorFromString(selectorName)
+    guard controller.responds(to: sel) else {
+        bridgeLog("\(logTag): controller lacks \(selectorName)")
+        return false
+    }
+    guard let nsObject = controller as? NSObject else {
+        bridgeLog("\(logTag): controller is not NSObject")
+        return false
+    }
+    let imp = nsObject.method(for: sel)
+    typealias Fn = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
+    let fn = unsafeBitCast(imp, to: Fn.self)
+    let completion: @convention(block) (AnyObject?) -> Void = { result in
+        bridgeLog("\(logTag) completion result=\(String(describing: result))")
+    }
+    bridgeLog("\(logTag): calling \(selectorName) on \(type(of: controller))")
+    fn(controller, sel, unsafeBitCast(completion, to: AnyObject.self))
+    return true
+}
+
+private func performSpotifyControl(_ selectorName: String, tag: String) -> Bool {
+    guard let controller = externalPlaybackController else {
+        bridgeLog("\(tag): no playback controller captured")
+        return false
+    }
+    return callControllerVoid(controller, selectorName, logTag: tag)
+}
+
 // MARK: - SPTExternalIntegrationPlaybackControllerImplementation
 
 private var origPlayContentWithURI: (@convention(c) (AnyObject, Selector, AnyObject?, AnyObject?, AnyObject?, AnyObject?, AnyObject?) -> Void)!
@@ -153,6 +228,7 @@ private func installExternalPlaybackHooks() {
         let original = unsafeBitCast(method_getImplementation(method), to: Fn.self)
         origPlayContentWithURI = original
         let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?, AnyObject?, AnyObject?) -> Void = { target, uri, options, origin, logging, completion in
+            capturePlaybackController(target, source: "playContentWithURI")
             var finalURI = uri
             if let nsURL = uri as? NSURL, let string = nsURL.absoluteString, string.hasPrefix("spotify:") {
                 let picked = selectPlaylist(refreshIfStale: true)
@@ -176,11 +252,34 @@ func spotify_playlists_entry() {
     bridgeInstalled = true
     bridgeLog("=== install v1 spotify=\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") ===")
     installExternalPlaybackHooks()
+    installControllerCaptureHooks()
     DispatchQueue.global().async {
         if let fresh = fetchConfig(timeout: 3) {
             bridgeLog("config fetched: \(fresh.playlists?.count ?? 0) playlists, mode=\(fresh.mode ?? "active"), active=\(fresh.active ?? "-")")
         } else {
             bridgeLog("config fetch failed, using cache/default")
         }
+    }
+}
+
+@available(iOS 17.0, *)
+struct ResumeSpotifyIntent: AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Продолжить Spotify"
+    static var description = IntentDescription("Продолжает последнее воспроизведение Spotify")
+
+    func perform() async throws -> some IntentResult {
+        _ = performSpotifyControl("resumeWithCompletionHandler:", tag: "ResumeSpotifyIntent")
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct PauseSpotifyIntent: AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Пауза Spotify"
+    static var description = IntentDescription("Ставит воспроизведение Spotify на паузу")
+
+    func perform() async throws -> some IntentResult {
+        _ = performSpotifyControl("pauseWithCompletionHandler:", tag: "PauseSpotifyIntent")
+        return .result()
     }
 }
