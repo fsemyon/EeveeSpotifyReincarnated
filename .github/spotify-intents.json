@@ -132,5 +132,72 @@
       "assistantOnly": false,
       "isDiscoverable": true
     }
+  },
+  "ToggleSpotifyIntent": {
+    "actionConfiguration": {
+      "actionSummary": {
+        "wrapper": {
+          "otherParameterIdentifiers": [],
+          "summaryString": {
+            "formatString": "Пауза / Продолжить Spotify",
+            "parameterIdentifiers": []
+          }
+        }
+      }
+    },
+    "assistantDefinedSchemaTraits": [],
+    "assistantDefinedSchemas": [],
+    "authenticationPolicy": 0,
+    "availabilityAnnotations": {
+      "LNPlatformNameWildcard": {
+        "introducedVersion": "*"
+      }
+    },
+    "descriptionMetadata": {
+      "descriptionText": {
+        "alternatives": [],
+        "key": "Переключает воспроизведение Spotify (пауза или продолжить, приложение не открывается)"
+      },
+      "searchKeywords": []
+    },
+    "effectiveBundleIdentifiers": [],
+    "fullyQualifiedTypeName": "SpotifyPlaylistBridge.ToggleSpotifyIntent",
+    "identifier": "ToggleSpotifyIntent",
+    "isAuthPolExplicit": false,
+    "isDiscoverable": true,
+    "mangledTypeName": "21SpotifyPlaylistBridge19ToggleSpotifyIntentV",
+    "mangledTypeNameByBundleIdentifier": {},
+    "mangledTypeNameByBundleIdentifierV2": {},
+    "mangledTypeNameV2": "21SpotifyPlaylistBridge19ToggleSpotifyIntentV",
+    "openAppWhenRun": false,
+    "outputFlags": 0,
+    "parameters": [],
+    "presentationStyle": 0,
+    "requiredCapabilities": [],
+    "supportedModes": 1,
+    "systemProtocolMetadata": [
+      "com.apple.link.systemProtocol.AudioStarting",
+      {
+        "empty": {}
+      }
+    ],
+    "systemProtocolMetadataV2": [
+      "com.apple.link.systemProtocol.AudioStarting",
+      {
+        "empty": {}
+      }
+    ],
+    "systemProtocols": [
+      "com.apple.link.systemProtocol.AudioStarting"
+    ],
+    "title": {
+      "alternatives": [],
+      "key": "Пауза / Продолжить Spotify"
+    },
+    "typeSpecificMetadata": [],
+    "visibilityMetadata": {
+      "assistantOnly": false,
+      "isDiscoverable": true
+    }
   }
 }

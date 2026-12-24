@@ -227,6 +227,20 @@ private func callControllerVoid(_ controller: AnyObject, _ selectorName: String,
     return true
 }
 
+private func currentPlayerStateIsPlaying(_ controller: AnyObject) -> Bool? {
+    guard controller.responds(to: NSSelectorFromString("playerState")),
+          let nsController = controller as? NSObject else { return nil }
+    typealias StateFn = @convention(c) (AnyObject, Selector) -> AnyObject?
+    let stateSel = NSSelectorFromString("playerState")
+    let stateFn = unsafeBitCast(nsController.method(for: stateSel), to: StateFn.self)
+    guard let state = stateFn(controller, stateSel) else { return nil }
+    let playSel = NSSelectorFromString("isPlaying")
+    guard state.responds(to: playSel), let nsState = state as? NSObject else { return nil }
+    typealias BoolFn = @convention(c) (AnyObject, Selector) -> Bool
+    let boolFn = unsafeBitCast(nsState.method(for: playSel), to: BoolFn.self)
+    return boolFn(state, playSel)
+}
+
 private func performSpotifyControl(_ selectorName: String, tag: String) -> Bool {
     guard let controller = externalPlaybackController else {
         bridgeLog("\(tag): no playback controller captured")
@@ -250,9 +264,15 @@ private func installExternalPlaybackHooks() {
         let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?, AnyObject?, AnyObject?) -> Void = { target, uri, options, origin, logging, completion in
             capturePlaybackController(target, source: "playContentWithURI")
             if let pending = consumePendingControl() {
-                let selector = (pending == "pause") ? "pauseWithCompletionHandler:" : "resumeWithCompletionHandler:"
-                bridgeLog("CONTROL \(pending) -> \(selector) on live controller")
-                _ = callControllerVoid(target, selector, logTag: "Control(\(pending))")
+                var action = pending
+                if pending == "toggle" {
+                    let isPlaying = currentPlayerStateIsPlaying(target)
+                    action = (isPlaying == true) ? "pause" : "resume"
+                    bridgeLog("TOGGLE state isPlaying=\(String(describing: isPlaying)) -> \(action)")
+                }
+                let selector = (action == "pause") ? "pauseWithCompletionHandler:" : "resumeWithCompletionHandler:"
+                bridgeLog("CONTROL \(action) -> \(selector) on live controller")
+                _ = callControllerVoid(target, selector, logTag: "Control(\(action))")
                 if let completion = completion {
                     let block = unsafeBitCast(completion, to: (@convention(block) (AnyObject?) -> Void).self)
                     block(nil)
@@ -289,6 +309,17 @@ func spotify_playlists_entry() {
         } else {
             bridgeLog("config fetch failed, using cache/default")
         }
+    }
+}
+
+@available(iOS 17.0, *)
+struct ToggleSpotifyIntent: AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Пауза / Продолжить Spotify"
+    static var description = IntentDescription("Переключает воспроизведение Spotify (пауза или продолжить)")
+
+    func perform() async throws -> some IntentResult {
+        setPendingControl("toggle")
+        return .result()
     }
 }
 
