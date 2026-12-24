@@ -125,6 +125,43 @@ private func fetchConfig(timeout: TimeInterval) -> PlaylistConfig? {
     return fetched
 }
 
+/// Что включить, спросить у Dashboard на этом же iPhone (127.0.0.1). Он отвечает только 20 с после нажатия на часах
+/// или в приложении; в остальное время соединение сразу отклоняется, и мост работает как раньше.
+/// Обычный сокет, а не URLSession: на http без шифрования действует запрет ATS.
+private func fetchDashboardConfig() -> PlaylistConfig? {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    var tv = timeval(tv_sec: 0, tv_usec: 700_000)
+    let tvSize = socklen_t(MemoryLayout<timeval>.size)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, tvSize)
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, tvSize)
+    var addr = sockaddr_in()
+    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = in_port_t(47810).bigEndian
+    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+    let connected = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard connected == 0 else { return nil }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while data.count < 65_536 {
+        let n = recv(fd, &buffer, buffer.count, 0)
+        if n <= 0 { break }
+        data.append(contentsOf: buffer[0..<n])
+    }
+    guard let config = try? JSONDecoder().decode(PlaylistConfig.self, from: data),
+          config.playlists?.isEmpty == false else {
+        bridgeLog("dashboard: bad answer, \(data.count) bytes")
+        return nil
+    }
+    return config
+}
+
 private func currentConfig(refreshIfStale: Bool) -> PlaylistConfig {
     if refreshIfStale {
         let last = max(lastFetchAttempt, UserDefaults.standard.double(forKey: lastFetchKey))
@@ -138,6 +175,11 @@ private func currentConfig(refreshIfStale: Bool) -> PlaylistConfig {
 }
 
 private func selectPlaylist(refreshIfStale: Bool) -> PlaylistEntry {
+    if let dash = fetchDashboardConfig(),
+       let entry = dash.playlists?.first(where: { $0.id == dash.active }) ?? dash.playlists?.first {
+        bridgeLog("dashboard: \(entry.title ?? entry.id)")
+        return entry
+    }
     let config = currentConfig(refreshIfStale: refreshIfStale)
     let entries = (config.playlists?.isEmpty == false ? config.playlists! : builtinConfig.playlists!)
     if (config.mode ?? "active") == "cycle" {
@@ -420,7 +462,7 @@ private func installExternalPlaybackHooks() {
 func spotify_playlists_entry() {
     if bridgeInstalled { return }
     bridgeInstalled = true
-    bridgeLog("=== install v1 spotify=\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") ===")
+    bridgeLog("=== install v5 spotify=\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") ===")
     installExternalPlaybackHooks()
     installControllerCaptureHooks()
     DispatchQueue.global().async {
