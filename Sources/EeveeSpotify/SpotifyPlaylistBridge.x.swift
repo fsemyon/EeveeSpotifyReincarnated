@@ -2,6 +2,7 @@ import Foundation
 import ObjectiveC.runtime
 import UIKit
 import AppIntents
+import Darwin
 
 private let bridgeLock = NSLock()
 private var bridgeInstalled = false
@@ -28,7 +29,9 @@ private func consumePendingControl() -> String? {
     UserDefaults.standard.removeObject(forKey: pendingControlKey)
     UserDefaults.standard.removeObject(forKey: pendingControlTimeKey)
     UserDefaults.standard.synchronize()
-    guard let action = action, Date().timeIntervalSince1970 - stamp < 20 else { return nil }
+    guard let action = action else { return nil }
+    let maxAge: TimeInterval = (action == "noop") ? 3.0 : 10.0
+    guard Date().timeIntervalSince1970 - stamp < maxAge else { return nil }
     return action
 }
 
@@ -58,8 +61,13 @@ private let builtinConfig = PlaylistConfig(
     ]
 )
 
-private func bridgeDebugLogURL() -> URL {
-    URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("eeveespotify_debug.log")
+private func bridgeDebugLogURLs() -> [URL] {
+    var urls: [URL] = []
+    let homeTmp = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("tmp").appendingPathComponent("eeveespotify_debug.log")
+    urls.append(homeTmp)
+    let nsTmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("eeveespotify_debug.log")
+    if nsTmp.path != homeTmp.path { urls.append(nsTmp) }
+    return urls
 }
 
 private func bridgeLog(_ message: String) {
@@ -68,13 +76,14 @@ private func bridgeLog(_ message: String) {
     let ts = ISO8601DateFormatter().string(from: Date())
     let line = "[\(ts)] [SemyonPlaylists] \(message)\n"
     guard let data = line.data(using: .utf8) else { return }
-    let url = bridgeDebugLogURL()
-    if let fh = try? FileHandle(forWritingTo: url) {
-        fh.seekToEndOfFile()
-        fh.write(data)
-        fh.closeFile()
-    } else {
-        try? data.write(to: url)
+    for url in bridgeDebugLogURLs() {
+        if let fh = try? FileHandle(forWritingTo: url) {
+            fh.seekToEndOfFile()
+            fh.write(data)
+            fh.closeFile()
+        } else {
+            try? data.write(to: url)
+        }
     }
 }
 
@@ -164,6 +173,8 @@ private func bridgeInstall(_ className: String, _ selectorName: String, _ imp: I
 private var externalPlaybackController: AnyObject?
 private var origPlaybackControllerInit: (@convention(c) (AnyObject, Selector) -> AnyObject?)!
 private var origProvidePlaybackController: (@convention(c) (AnyObject, Selector) -> AnyObject?)!
+private var externalPlaybackService: AnyObject?
+private var origPlaybackServiceInit: (@convention(c) (AnyObject, Selector) -> AnyObject?)!
 
 private func capturePlaybackController(_ object: AnyObject?, source: String) {
     guard let object = object else { return }
@@ -190,6 +201,23 @@ private func installControllerCaptureHooks() {
         }
     }
     let serviceClass = "_TtC32ExternalIntegration_PlaybackImpl51SPTExternalIntegrationPlaybackServiceImplementation"
+    if let cls = NSClassFromString(serviceClass), let method = class_getInstanceMethod(cls, NSSelectorFromString("init")) {
+        let sel = NSSelectorFromString("init")
+        typealias Fn = @convention(c) (AnyObject, Selector) -> AnyObject?
+        let original = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+        origPlaybackServiceInit = original
+        let block: @convention(block) (AnyObject) -> AnyObject? = { this in
+            let result = original(this, sel)
+            if let result = result, externalPlaybackService == nil {
+                externalPlaybackService = result
+                bridgeLog("captured playback service via init class=\(type(of: result))")
+            }
+            return result
+        }
+        if bridgeInstall(serviceClass, "init", imp_implementationWithBlock(block)) {
+            bridgeLog("hooked playback service init")
+        }
+    }
     if let method = class_getInstanceMethod(NSClassFromString(serviceClass), NSSelectorFromString("providePlaybackController")) {
         let sel = NSSelectorFromString("providePlaybackController")
         typealias Fn = @convention(c) (AnyObject, Selector) -> AnyObject?
@@ -241,6 +269,59 @@ private func currentPlayerStateIsPlaying(_ controller: AnyObject) -> Bool? {
     return boolFn(state, playSel)
 }
 
+private func executeControl(_ action: String, controller: AnyObject, tag: String) {
+    var finalAction = action
+    if action == "toggle" {
+        let isPlaying = currentPlayerStateIsPlaying(controller)
+        finalAction = (isPlaying == true) ? "pause" : "resume"
+        bridgeLog("TOGGLE state isPlaying=\(String(describing: isPlaying)) -> \(finalAction)")
+    }
+    let selector = (finalAction == "pause") ? "pauseWithCompletionHandler:" : "resumeWithCompletionHandler:"
+    bridgeLog("CONTROL \(finalAction) -> \(selector) on live controller")
+    _ = callControllerVoid(controller, selector, logTag: "Control(\(finalAction))")
+}
+
+private func obtainPlaybackController() -> AnyObject? {
+    if let controller = externalPlaybackController { return controller }
+    if let service = externalPlaybackService,
+       service.responds(to: NSSelectorFromString("providePlaybackController")),
+       let nsService = service as? NSObject {
+        let sel = NSSelectorFromString("providePlaybackController")
+        typealias Fn = @convention(c) (AnyObject, Selector) -> AnyObject?
+        let fn = unsafeBitCast(nsService.method(for: sel), to: Fn.self)
+        if let controller = fn(service, sel) {
+            capturePlaybackController(controller, source: "service.providePlaybackController")
+            return controller
+        }
+    }
+    for _ in 0..<20 {
+        usleep(100_000)
+        if let controller = externalPlaybackController { return controller }
+        if externalPlaybackController == nil, let service = externalPlaybackService,
+           service.responds(to: NSSelectorFromString("providePlaybackController")),
+           let nsService = service as? NSObject {
+            let sel = NSSelectorFromString("providePlaybackController")
+            typealias Fn = @convention(c) (AnyObject, Selector) -> AnyObject?
+            let fn = unsafeBitCast(nsService.method(for: sel), to: Fn.self)
+            if let controller = fn(service, sel) {
+                capturePlaybackController(controller, source: "service.providePlaybackController")
+                return controller
+            }
+        }
+    }
+    return nil
+}
+
+private func handleControlIntent(_ action: String, tag: String) {
+    setPendingControl(action)
+    if let controller = obtainPlaybackController() {
+        executeControl(action, controller: controller, tag: tag)
+        setPendingControl("noop")
+    } else {
+        bridgeLog("\(tag): controller not available yet, left \(action) pending for Play Radio")
+    }
+}
+
 private func performSpotifyControl(_ selectorName: String, tag: String) -> Bool {
     guard let controller = externalPlaybackController else {
         bridgeLog("\(tag): no playback controller captured")
@@ -264,15 +345,11 @@ private func installExternalPlaybackHooks() {
         let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?, AnyObject?, AnyObject?) -> Void = { target, uri, options, origin, logging, completion in
             capturePlaybackController(target, source: "playContentWithURI")
             if let pending = consumePendingControl() {
-                var action = pending
-                if pending == "toggle" {
-                    let isPlaying = currentPlayerStateIsPlaying(target)
-                    action = (isPlaying == true) ? "pause" : "resume"
-                    bridgeLog("TOGGLE state isPlaying=\(String(describing: isPlaying)) -> \(action)")
+                if pending == "noop" {
+                    bridgeLog("CONTROL noop (already handled directly)")
+                } else {
+                    executeControl(pending, controller: target, tag: "HookControl")
                 }
-                let selector = (action == "pause") ? "pauseWithCompletionHandler:" : "resumeWithCompletionHandler:"
-                bridgeLog("CONTROL \(action) -> \(selector) on live controller")
-                _ = callControllerVoid(target, selector, logTag: "Control(\(action))")
                 if let completion = completion {
                     let block = unsafeBitCast(completion, to: (@convention(block) (AnyObject?) -> Void).self)
                     block(nil)
@@ -318,7 +395,7 @@ struct ToggleSpotifyIntent: AudioPlaybackIntent {
     static var description = IntentDescription("Переключает воспроизведение Spotify (пауза или продолжить)")
 
     func perform() async throws -> some IntentResult {
-        setPendingControl("toggle")
+        handleControlIntent("toggle", tag: "ToggleSpotifyIntent")
         return .result()
     }
 }
@@ -329,7 +406,7 @@ struct ResumeSpotifyIntent: AudioPlaybackIntent {
     static var description = IntentDescription("Продолжает последнее воспроизведение Spotify")
 
     func perform() async throws -> some IntentResult {
-        setPendingControl("resume")
+        handleControlIntent("resume", tag: "ResumeSpotifyIntent")
         return .result()
     }
 }
@@ -340,7 +417,7 @@ struct PauseSpotifyIntent: AudioPlaybackIntent {
     static var description = IntentDescription("Ставит воспроизведение Spotify на паузу")
 
     func perform() async throws -> some IntentResult {
-        setPendingControl("pause")
+        handleControlIntent("pause", tag: "PauseSpotifyIntent")
         return .result()
     }
 }
